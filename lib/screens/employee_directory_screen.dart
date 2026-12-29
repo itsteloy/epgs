@@ -59,7 +59,6 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
       await widget.repository.addEmployee(
         result.name,
         designation: _designationById(designations, result.designationId),
-        assignedWork: result.assignedWork,
       );
     }
   }
@@ -75,7 +74,6 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
       initialName: employee.name,
       initialDesignationId: employee.designationId,
       initialDesignationName: employee.designationName,
-      initialAssignedWork: employee.assignedWork,
     );
     if (result != null && mounted) {
       await widget.repository.updateEmployee(
@@ -84,8 +82,6 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
           designationId: result.designationId,
           designationName: result.designationName,
           clearDesignation: result.designationId == null,
-          assignedWork: result.assignedWork,
-          clearAssignedWork: result.assignedWork == null,
         ),
       );
     }
@@ -354,30 +350,6 @@ class _EmployeeDirectoryScreenState extends State<EmployeeDirectoryScreen> {
                     'No designation set',
                     style: TextStyle(fontSize: 12, color: AppColors.faintText),
                   ),
-                if (employee.assignedWork != null) ...[
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.work_outline,
-                        size: 13,
-                        color: AppColors.faintText,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          employee.assignedWork!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.mutedText,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
               ],
             ),
           ),

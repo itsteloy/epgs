@@ -3,20 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import '../models/designation.dart';
 import '../theme/app_theme.dart';
 
-/// Result of the employee form: name + chosen standing designation +
-/// work assigned.
+/// Result of the employee form: name + chosen standing designation.
+/// Work assigned is set per day in Daily Entry, not here.
 class EmployeeFormResult {
   const EmployeeFormResult({
     required this.name,
     required this.designationId,
     required this.designationName,
-    required this.assignedWork,
   });
 
   final String name;
   final String? designationId;
   final String? designationName;
-  final String? assignedWork;
 }
 
 /// Add/edit employee dialog: name field + designation dropdown.
@@ -29,7 +27,6 @@ Future<EmployeeFormResult?> showEmployeeFormDialog(
   String initialName = '',
   String? initialDesignationId,
   String? initialDesignationName,
-  String? initialAssignedWork,
 }) {
   return showDialog<EmployeeFormResult>(
     context: context,
@@ -40,7 +37,6 @@ Future<EmployeeFormResult?> showEmployeeFormDialog(
       initialName: initialName,
       initialDesignationId: initialDesignationId,
       initialDesignationName: initialDesignationName,
-      initialAssignedWork: initialAssignedWork,
     ),
   );
 }
@@ -53,7 +49,6 @@ class _EmployeeFormDialog extends StatefulWidget {
     required this.initialName,
     required this.initialDesignationId,
     required this.initialDesignationName,
-    required this.initialAssignedWork,
   });
 
   final String title;
@@ -62,7 +57,6 @@ class _EmployeeFormDialog extends StatefulWidget {
   final String initialName;
   final String? initialDesignationId;
   final String? initialDesignationName;
-  final String? initialAssignedWork;
 
   @override
   State<_EmployeeFormDialog> createState() => _EmployeeFormDialogState();
@@ -71,27 +65,19 @@ class _EmployeeFormDialog extends StatefulWidget {
 class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _workController = TextEditingController();
   String? _designationId;
 
   @override
   void initState() {
     super.initState();
     _nameController.text = widget.initialName;
-    _workController.text = widget.initialAssignedWork ?? '';
     _designationId = widget.initialDesignationId;
   }
 
   @override
   void dispose() {
     _nameController.dispose();
-    _workController.dispose();
     super.dispose();
-  }
-
-  String? _emptyToNull(TextEditingController controller) {
-    final trimmed = controller.text.trim();
-    return trimmed.isEmpty ? null : trimmed;
   }
 
   Designation? get _selectedDesignation {
@@ -109,7 +95,6 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
         name: _nameController.text.trim(),
         designationId: designation?.id,
         designationName: designation?.name,
-        assignedWork: _emptyToNull(_workController),
       ),
     );
   }
@@ -193,22 +178,9 @@ class _EmployeeFormDialogState extends State<_EmployeeFormDialog> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'You can change this anytime. Daily Entry uses it automatically.',
+                'Shown automatically in Daily Entry. Work assigned is '
+                'set per day in Daily Entry.',
                 style: TextStyle(fontSize: 12, color: AppColors.faintText),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _workController,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Work assigned (optional)',
-                  hintText: 'e.g. Pump installation',
-                  prefixIcon: Icon(
-                    Icons.work_outline,
-                    color: AppColors.blue,
-                    size: 20,
-                  ),
-                ),
               ),
             ],
           ),

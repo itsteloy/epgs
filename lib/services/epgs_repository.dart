@@ -22,11 +22,7 @@ abstract class EpgsRepository {
 
   /// [designation] is the employee's standing designation chosen in the
   /// Employees tab (null for "No designation").
-  Future<void> addEmployee(
-    String name, {
-    Designation? designation,
-    String? assignedWork,
-  });
+  Future<void> addEmployee(String name, {Designation? designation});
   Future<void> updateEmployee(Employee employee);
 
   /// Deletes the employee profile. Past daily records keep their name

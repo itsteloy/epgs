@@ -9,11 +9,13 @@ import '../utils/date_formatter.dart';
 import '../widgets/app_empty_state.dart';
 import '../widgets/employee_daily_card.dart';
 import '../widgets/employee_avatar.dart';
+import '../widgets/work_assigned_dialog.dart';
 
 enum _EntryFilter { all, present, late, absent, unmarked }
 
-/// Quick Daily Entry: every employee's designation + attendance for the
-/// selected day, auto-saved to Firestore on each change.
+/// Quick Daily Entry: every employee from the Employees tab, auto-loaded.
+/// Designation is read-only from the profile; work assigned is per-day and
+/// edited by tapping a card. Attendance + work auto-save on each change.
 class DailyEntryScreen extends StatefulWidget {
   const DailyEntryScreen({
     super.key,
@@ -71,17 +73,31 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
     }
   }
 
-  /// Base record for saving: designation snapshot comes from the employee's
-  /// standing assignment in the Employees tab.
-  DailyRecord _baseRecord(Employee employee, DailyRecord? existing) {
+  /// Builds the record to save for [employee] on the selected day.
+  ///
+  /// Designation is absolute here: always snapshotted from the employee's
+  /// standing assignment in the Employees tab. Work assigned is per-day:
+  /// it comes from the existing record for this date unless [updateWork]
+  /// replaces it (null then clears it). Absent days save neither.
+  DailyRecord _buildRecord(
+    Employee employee,
+    DailyRecord? existing, {
+    AttendanceStatus? status,
+    String? assignedWork,
+    bool updateWork = false,
+  }) {
+    final effectiveStatus = status ?? existing?.status;
+    final isAbsent = effectiveStatus == AttendanceStatus.absent;
     return DailyRecord(
       dateKey: DateFormatter.dateKey(widget.date),
       employeeId: employee.id,
       employeeName: employee.name,
-      designationId: employee.designationId,
-      designationName: employee.designationName,
-      assignedWork: employee.assignedWork,
-      status: existing?.status,
+      designationId: isAbsent ? null : employee.designationId,
+      designationName: isAbsent ? null : employee.designationName,
+      assignedWork: isAbsent
+          ? null
+          : (updateWork ? assignedWork : existing?.assignedWork),
+      status: effectiveStatus,
     );
   }
 
@@ -90,17 +106,31 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
     DailyRecord? existing,
     AttendanceStatus status,
   ) {
-    final base = _baseRecord(employee, existing);
-    final clearDesignation = status == AttendanceStatus.absent;
+    _save(_buildRecord(employee, existing, status: status));
+  }
+
+  /// Tapping a card opens the per-day work-assigned editor. Saving keeps
+  /// the current attendance status (including unmarked) and the absolute
+  /// designation snapshot; an empty save clears that day's work.
+  Future<void> _editWorkAssigned(
+    Employee employee,
+    DailyRecord? existing,
+  ) async {
+    if (existing?.status == AttendanceStatus.absent) return;
+    final result = await showWorkAssignedDialog(
+      context,
+      employeeName: employee.name,
+      designationName: employee.designationName,
+      initialValue: existing?.assignedWork ?? '',
+    );
+    if (result == null || !mounted) return;
+    final trimmed = result.trim();
     _save(
-      DailyRecord(
-        dateKey: base.dateKey,
-        employeeId: base.employeeId,
-        employeeName: base.employeeName,
-        designationId: clearDesignation ? null : base.designationId,
-        designationName: clearDesignation ? null : base.designationName,
-        assignedWork: clearDesignation ? null : base.assignedWork,
-        status: status,
+      _buildRecord(
+        employee,
+        existing,
+        assignedWork: trimmed.isEmpty ? null : trimmed,
+        updateWork: true,
       ),
     );
   }
@@ -192,7 +222,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
                                     ),
                                     itemCount: filtered.length,
                                     separatorBuilder: (_, _) =>
-                                        const SizedBox(height: 12),
+                                        const SizedBox(height: 8),
                                     itemBuilder: (context, i) {
                                       final employee = filtered[i];
                                       final record = byEmployee[employee.id];
@@ -209,6 +239,8 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
                                               record,
                                               s,
                                             ),
+                                        onWorkTap: () =>
+                                            _editWorkAssigned(employee, record),
                                       );
                                     },
                                   ),

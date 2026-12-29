@@ -7,6 +7,7 @@ import 'package:employee_performance_grading_system/models/daily_record.dart';
 import 'package:employee_performance_grading_system/models/employee.dart';
 import 'package:employee_performance_grading_system/services/in_memory_epgs_repository.dart';
 import 'package:employee_performance_grading_system/utils/date_formatter.dart';
+import 'package:employee_performance_grading_system/utils/sequential_id.dart';
 
 Future<void> pumpAtSize(
   WidgetTester tester,
@@ -25,18 +26,16 @@ Future<void> pumpAtSize(
 }
 
 const _juan = Employee(
-  id: 'emp-1',
+  id: '001',
   name: 'Juan Dela Cruz',
-  designationId: 'seed-0',
+  designationId: '001',
   designationName: 'Pump Technician',
-  assignedWork: 'Pump installation',
 );
 const _maria = Employee(
-  id: 'emp-2',
+  id: '002',
   name: 'Maria Santos',
-  designationId: 'seed-1',
+  designationId: '002',
   designationName: 'Helper',
-  assignedWork: 'Maintenance',
 );
 
 void main() {
@@ -49,6 +48,40 @@ void main() {
     test('employee initials', () {
       expect(_juan.initials, 'JC');
       expect(const Employee(id: 'x', name: 'Maria').initials, 'M');
+    });
+
+    test('sequential ids are zero-padded and grow past 999', () {
+      expect(sequentialDocId(1), '001');
+      expect(sequentialDocId(42), '042');
+      expect(sequentialDocId(1000), '1000');
+      expect(
+        maxSequentialValue(['001', 'aB3xK9', '010', '2026-01-01_001']),
+        10,
+      );
+      expect(maxSequentialValue(const []), 0);
+    });
+
+    test('in-memory repo allocates sequential ids, never reuses', () async {
+      final repo = InMemoryEpgsRepository(employees: const [_juan]);
+      addTearDown(repo.dispose);
+
+      await repo.addEmployee('Ana Reyes');
+      expect(
+        repo.employeesSnapshot.singleWhere((e) => e.name == 'Ana Reyes').id,
+        '002',
+      );
+
+      await repo.deleteEmployee('002');
+      await repo.addEmployee('Ben Cruz');
+      expect(
+        repo.employeesSnapshot.singleWhere((e) => e.name == 'Ben Cruz').id,
+        '003',
+      );
+
+      // Seed designations are 001-003, so the next one is 004.
+      await repo.addDesignation('Plumber');
+      final designations = await repo.watchDesignations().first;
+      expect(designations.singleWhere((d) => d.name == 'Plumber').id, '004');
     });
   });
 
@@ -82,49 +115,75 @@ void main() {
   });
 
   testWidgets(
-    'daily entry: attendance auto-saves with profile designation snapshot, '
-    'Absent clears it',
+    'daily entry: auto-loads employees, per-day work modal, attendance '
+    'auto-saves profile designation snapshot, Absent clears it',
     (tester) async {
       final repo = InMemoryEpgsRepository(employees: const [_juan, _maria]);
       await pumpAtSize(tester, const Size(390, 844), repository: repo);
 
       await tester.tap(find.text('Enter Dashboard'));
       await tester.pumpAndSettle();
+      // All Employees-tab profiles load automatically, designation-only.
       expect(find.text('Juan Dela Cruz'), findsOneWidget);
       expect(find.text('Maria Santos'), findsOneWidget);
-      // Designations come read-only from the employee profiles.
-      expect(find.text('Pump Technician'), findsOneWidget);
-      expect(find.text('Helper'), findsOneWidget);
-      // Work assigned from the profiles.
-      expect(find.text('Pump installation'), findsOneWidget);
-      expect(find.text('Maintenance'), findsOneWidget);
+      expect(
+        find.text('Pump Technician · No work assigned — tap to add'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Helper · No work assigned — tap to add'),
+        findsOneWidget,
+      );
+      // Designation is absolute here: no picker in Daily Entry.
       expect(find.byType(DropdownButtonFormField<String?>), findsNothing);
-
-      // Juan: Present. Maria: Late.
-      await tester.tap(find.text('Present').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Late').last);
-      await tester.pumpAndSettle();
 
       final today = DateFormatter.dateKey(DateTime.now());
       DailyRecord recordFor(String id) =>
           repo.recordsSnapshot.singleWhere((r) => r.employeeId == id);
 
-      expect(recordFor('emp-1').dateKey, today);
-      expect(recordFor('emp-1').status, AttendanceStatus.present);
-      expect(recordFor('emp-1').designationName, 'Pump Technician');
-      expect(recordFor('emp-1').assignedWork, 'Pump installation');
-      expect(recordFor('emp-2').status, AttendanceStatus.late);
-      expect(recordFor('emp-2').designationName, 'Helper');
+      // Tap Juan's card -> work modal for that day only.
+      await tester.tap(find.text('Juan Dela Cruz'));
+      await tester.pumpAndSettle();
+      expect(find.text('Work assigned'), findsWidgets);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'Pump installation',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(recordFor('001').assignedWork, 'Pump installation');
+      expect(recordFor('001').status, isNull);
+      expect(recordFor('001').designationName, 'Pump Technician');
+      // Profile untouched: work lives on the day's record only.
+      expect(repo.employeesSnapshot.singleWhere((e) => e.id == '001'), _juan);
+      expect(find.text('Pump Technician · Pump installation'), findsOneWidget);
+
+      // Juan: Present (must preserve the edited work). Maria: Late.
+      await tester.tap(find.text('Present').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Late').last);
+      await tester.pumpAndSettle();
+
+      expect(recordFor('001').dateKey, today);
+      expect(recordFor('001').status, AttendanceStatus.present);
+      expect(recordFor('001').designationName, 'Pump Technician');
+      expect(recordFor('001').assignedWork, 'Pump installation');
+      expect(recordFor('002').status, AttendanceStatus.late);
+      expect(recordFor('002').designationName, 'Helper');
+      expect(recordFor('002').assignedWork, isNull);
 
       // Juan: Absent clears the designation snapshot.
       await tester.tap(find.text('Absent').first);
       await tester.pumpAndSettle();
 
-      expect(recordFor('emp-1').status, AttendanceStatus.absent);
-      expect(recordFor('emp-1').designationId, isNull);
-      expect(recordFor('emp-1').designationName, isNull);
-      expect(recordFor('emp-1').assignedWork, isNull);
+      expect(recordFor('001').status, AttendanceStatus.absent);
+      expect(recordFor('001').designationId, isNull);
+      expect(recordFor('001').designationName, isNull);
+      expect(recordFor('001').assignedWork, isNull);
       expect(tester.takeException(), isNull);
     },
   );
@@ -142,6 +201,8 @@ void main() {
 
     await tester.tap(find.text('Add employee').first);
     await tester.pumpAndSettle();
+    // Work assigned is no longer set from the Employees tab.
+    expect(find.text('Work assigned (optional)'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Employee name'),
       'Ana Reyes',
@@ -153,19 +214,12 @@ void main() {
     await tester.tap(find.text('Driver').last);
     await tester.pumpAndSettle();
 
-    // Work assigned.
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'e.g. Pump installation'),
-      'Water well drilling',
-    );
-
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
 
     expect(find.text('Ana Reyes'), findsOneWidget);
-    expect(repo.employeesSnapshot.single.designationId, 'seed-2');
+    expect(repo.employeesSnapshot.single.designationId, '003');
     expect(repo.employeesSnapshot.single.designationName, 'Driver');
-    expect(repo.employeesSnapshot.single.assignedWork, 'Water well drilling');
     expect(repo.recordsSnapshot, isEmpty);
   });
 
@@ -189,6 +243,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Edit employee'), findsOneWidget);
+      // Work assigned is edited per-day in Daily Entry, not here.
+      expect(find.text('Work assigned (optional)'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -201,7 +257,7 @@ void main() {
           dateKey: DateFormatter.dateKey(DateTime.now()),
           employeeId: _juan.id,
           employeeName: _juan.name,
-          designationId: 'seed-0',
+          designationId: '001',
           designationName: 'Pump Technician',
           status: AttendanceStatus.present,
         ),

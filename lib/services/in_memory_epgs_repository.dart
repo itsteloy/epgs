@@ -3,6 +3,7 @@ import 'dart:async';
 import '../models/daily_record.dart';
 import '../models/designation.dart';
 import '../models/employee.dart';
+import '../utils/sequential_id.dart';
 import 'epgs_repository.dart';
 
 /// In-memory [EpgsRepository] with the same seed data as Firestore.
@@ -11,14 +12,16 @@ class InMemoryEpgsRepository implements EpgsRepository {
   InMemoryEpgsRepository({
     List<Employee> employees = const [],
     List<Designation> designations = const [
-      Designation(id: 'seed-0', name: 'Pump Technician', sortOrder: 0),
-      Designation(id: 'seed-1', name: 'Helper', sortOrder: 1),
-      Designation(id: 'seed-2', name: 'Driver', sortOrder: 2),
+      Designation(id: '001', name: 'Pump Technician', sortOrder: 0),
+      Designation(id: '002', name: 'Helper', sortOrder: 1),
+      Designation(id: '003', name: 'Driver', sortOrder: 2),
     ],
     List<DailyRecord> records = const [],
   }) : _employees = [...employees],
        _designations = [...designations],
-       _records = [...records];
+       _records = [...records],
+       _employeeSeq = maxSequentialValue(employees.map((e) => e.id)),
+       _designationSeq = maxSequentialValue(designations.map((d) => d.id));
 
   final List<Employee> _employees;
   final List<Designation> _designations;
@@ -29,9 +32,14 @@ class InMemoryEpgsRepository implements EpgsRepository {
       StreamController<List<Designation>>.broadcast();
   final _recordsController = StreamController<List<DailyRecord>>.broadcast();
 
-  int _idCounter = 0;
-  String _nextId() =>
-      'mem-${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
+  // Monotonic per-collection counters mirroring Firestore's `_counters`:
+  // new documents get zero-padded sequential IDs and deleted IDs are
+  // never reused.
+  int _employeeSeq;
+  int _designationSeq;
+
+  String _nextEmployeeId() => sequentialDocId(++_employeeSeq);
+  String _nextDesignationId() => sequentialDocId(++_designationSeq);
 
   List<Employee> get _sortedEmployees =>
       [..._employees]
@@ -88,23 +96,13 @@ class InMemoryEpgsRepository implements EpgsRepository {
   }
 
   @override
-  Future<void> addEmployee(
-    String name, {
-    Designation? designation,
-    String? assignedWork,
-  }) async {
-    String? clean(String? value) {
-      final trimmed = value?.trim();
-      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
-    }
-
+  Future<void> addEmployee(String name, {Designation? designation}) async {
     _employees.add(
       Employee(
-        id: _nextId(),
+        id: _nextEmployeeId(),
         name: name.trim(),
         designationId: designation?.id,
         designationName: designation?.name,
-        assignedWork: clean(assignedWork),
       ),
     );
     _employeesController.add(_sortedEmployees);
@@ -127,7 +125,7 @@ class InMemoryEpgsRepository implements EpgsRepository {
   Future<void> addDesignation(String name) async {
     _designations.add(
       Designation(
-        id: _nextId(),
+        id: _nextDesignationId(),
         name: name.trim(),
         sortOrder: _designations.length,
       ),

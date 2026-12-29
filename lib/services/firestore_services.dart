@@ -4,15 +4,22 @@ import '../models/attendance_status.dart';
 import '../models/daily_record.dart';
 import '../models/designation.dart';
 import '../models/employee.dart';
+import '../utils/sequential_id.dart';
 import 'epgs_repository.dart';
 
 /// Firestore-backed [EpgsRepository] for project `employee-performance-grading`.
 ///
 /// Collections:
-/// - `employees/{id}` — `{name, createdAt, updatedAt}`
+/// - `employees/{id}` — `{name, designationId, designationName, createdAt,
+///   updatedAt}`
 /// - `designations/{id}` — `{name, sortOrder, createdAt}`
-/// - `daily_records/{dateKey}_{employeeId}` — `{date, employeeId, employeeName,
-///   designationId, designationName, status, createdAt, updatedAt}`
+/// - `daily_records/{id}` — `{date, employeeId, employeeName,
+///   designationId, designationName, assignedWork, status, createdAt,
+///   updatedAt}`
+/// - `_counters/{collection}` — `{value}`: last sequential ID issued per
+///   collection. New documents get zero-padded sequential IDs (`001`, …)
+///   allocated transactionally from these counters; legacy random/composite
+///   document IDs are left untouched and keep working.
 class FirestoreEpgsRepository implements EpgsRepository {
   FirestoreEpgsRepository({FirebaseFirestore? firestore})
     : _db = firestore ?? FirebaseFirestore.instance;
@@ -27,6 +34,8 @@ class FirestoreEpgsRepository implements EpgsRepository {
       _db.collection('designations');
   CollectionReference<Map<String, dynamic>> get _records =>
       _db.collection('daily_records');
+  CollectionReference<Map<String, dynamic>> get _counters =>
+      _db.collection('_counters');
 
   bool _seedChecked = false;
 
@@ -35,14 +44,23 @@ class FirestoreEpgsRepository implements EpgsRepository {
     _seedChecked = true;
     final existing = await _designations.limit(1).get();
     if (existing.docs.isNotEmpty) return;
+    final counterSnap = await _counters.doc('designations').get();
+    final existingCounter = counterSnap.exists
+        ? ((counterSnap.data()?['value'] as num?)?.toInt() ?? 0)
+        : 0;
     final batch = _db.batch();
     for (var i = 0; i < _seedDesignations.length; i++) {
-      batch.set(_designations.doc(), {
+      batch.set(_designations.doc(sequentialDocId(i + 1)), {
         'name': _seedDesignations[i],
         'sortOrder': i,
         'createdAt': FieldValue.serverTimestamp(),
       });
     }
+    batch.set(_counters.doc('designations'), {
+      'value': existingCounter > _seedDesignations.length
+          ? existingCounter
+          : _seedDesignations.length,
+    });
     await batch.commit();
   }
 
@@ -59,7 +77,6 @@ class FirestoreEpgsRepository implements EpgsRepository {
                   name: (doc.data()['name'] as String? ?? '').trim(),
                   designationId: doc.data()['designationId'] as String?,
                   designationName: doc.data()['designationName'] as String?,
-                  assignedWork: doc.data()['assignedWork'] as String?,
                 ),
               )
               .where((e) => e.name.isNotEmpty)
@@ -139,20 +156,57 @@ class FirestoreEpgsRepository implements EpgsRepository {
     );
   }
 
-  @override
-  Future<void> addEmployee(
-    String name, {
-    Designation? designation,
-    String? assignedWork,
+  /// Highest existing all-numeric document ID in [collection] (0 if none).
+  /// Used only to initialize a missing counter document, so legacy random
+  /// IDs are ignored and a deleted counter cannot reissue a live ID.
+  Future<int> _maxSequentialValue(
+    CollectionReference<Map<String, dynamic>> collection,
+  ) async {
+    final snap = await collection.get();
+    return maxSequentialValue(snap.docs.map((doc) => doc.id));
+  }
+
+  /// Allocates the next zero-padded sequential ID for [collectionName] and
+  /// creates the document in the same transaction as the counter increment.
+  /// Numbers are monotonic: deleted IDs are never reused.
+  Future<String> _createSequentialDoc({
+    required String collectionName,
+    required CollectionReference<Map<String, dynamic>> collection,
+    required Map<String, dynamic> Function(String id) buildData,
   }) async {
-    await _employees.add({
-      'name': name.trim(),
-      'designationId': designation?.id,
-      'designationName': designation?.name,
-      'assignedWork': _emptyToNull(assignedWork),
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
+    final counterRef = _counters.doc(collectionName);
+    final counterSnap = await counterRef.get();
+    final base = counterSnap.exists
+        ? ((counterSnap.data()?['value'] as num?)?.toInt() ?? 0)
+        : await _maxSequentialValue(collection);
+
+    var createdId = '';
+    await _db.runTransaction((txn) async {
+      final snap = await txn.get(counterRef);
+      final current = snap.exists
+          ? ((snap.data()?['value'] as num?)?.toInt() ?? 0)
+          : base;
+      final next = current + 1;
+      createdId = sequentialDocId(next);
+      txn.set(counterRef, {'value': next}, SetOptions(merge: true));
+      txn.set(collection.doc(createdId), buildData(createdId));
     });
+    return createdId;
+  }
+
+  @override
+  Future<void> addEmployee(String name, {Designation? designation}) async {
+    await _createSequentialDoc(
+      collectionName: 'employees',
+      collection: _employees,
+      buildData: (_) => {
+        'name': name.trim(),
+        'designationId': designation?.id,
+        'designationName': designation?.name,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+    );
   }
 
   @override
@@ -161,14 +215,8 @@ class FirestoreEpgsRepository implements EpgsRepository {
       'name': employee.name.trim(),
       'designationId': employee.designationId,
       'designationName': employee.designationName,
-      'assignedWork': _emptyToNull(employee.assignedWork),
       'updatedAt': FieldValue.serverTimestamp(),
     });
-  }
-
-  static String? _emptyToNull(String? value) {
-    final trimmed = value?.trim();
-    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
   @override
@@ -179,11 +227,15 @@ class FirestoreEpgsRepository implements EpgsRepository {
   @override
   Future<void> addDesignation(String name) async {
     final existing = await _designations.get();
-    await _designations.add({
-      'name': name.trim(),
-      'sortOrder': existing.docs.length,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    await _createSequentialDoc(
+      collectionName: 'designations',
+      collection: _designations,
+      buildData: (_) => {
+        'name': name.trim(),
+        'sortOrder': existing.docs.length,
+        'createdAt': FieldValue.serverTimestamp(),
+      },
+    );
   }
 
   @override
@@ -193,8 +245,7 @@ class FirestoreEpgsRepository implements EpgsRepository {
 
   @override
   Future<void> upsertRecord(DailyRecord record) async {
-    final ref = _records.doc('${record.dateKey}_${record.employeeId}');
-    await ref.set({
+    final data = <String, dynamic>{
       'date': record.dateKey,
       'employeeId': record.employeeId,
       'employeeName': record.employeeName,
@@ -202,8 +253,32 @@ class FirestoreEpgsRepository implements EpgsRepository {
       'designationName': record.designationName,
       'assignedWork': record.assignedWork,
       'status': record.status?.key,
-      'updatedAt': FieldValue.serverTimestamp(),
-      'createdAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    };
+
+    // One record per employee per day is identified by its fields, not by
+    // its document ID, so legacy composite-ID documents are found and
+    // updated in place (keeping their ID and createdAt).
+    final existing = await _records
+        .where('date', isEqualTo: record.dateKey)
+        .where('employeeId', isEqualTo: record.employeeId)
+        .limit(1)
+        .get();
+    if (existing.docs.isNotEmpty) {
+      await existing.docs.first.reference.update({
+        ...data,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return;
+    }
+
+    await _createSequentialDoc(
+      collectionName: 'daily_records',
+      collection: _records,
+      buildData: (_) => {
+        ...data,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+    );
   }
 }

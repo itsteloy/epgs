@@ -4,7 +4,6 @@ class Employee {
     required this.name,
     this.designationId,
     this.designationName,
-    this.assignedWork,
   });
 
   final String id;
@@ -12,11 +11,9 @@ class Employee {
 
   /// The employee's standing designation, chosen in the Employees tab.
   /// Copied into each daily record as a snapshot when attendance is saved.
+  /// Read-only in Daily Entry; work assigned is per-day there, not here.
   final String? designationId;
   final String? designationName;
-
-  /// Work assigned to the employee (e.g. installation, maintenance).
-  final String? assignedWork;
 
   /// Up to two initials, e.g. "Juan Dela Cruz" -> "JD".
   String get initials {
@@ -35,8 +32,6 @@ class Employee {
     String? designationId,
     String? designationName,
     bool clearDesignation = false,
-    String? assignedWork,
-    bool clearAssignedWork = false,
   }) => Employee(
     id: id,
     name: name ?? this.name,
@@ -46,9 +41,6 @@ class Employee {
     designationName: clearDesignation
         ? null
         : (designationName ?? this.designationName),
-    assignedWork: clearAssignedWork
-        ? null
-        : (assignedWork ?? this.assignedWork),
   );
 
   @override
@@ -57,10 +49,8 @@ class Employee {
       other.id == id &&
       other.name == name &&
       other.designationId == designationId &&
-      other.designationName == designationName &&
-      other.assignedWork == assignedWork;
+      other.designationName == designationName;
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, designationId, designationName, assignedWork);
+  int get hashCode => Object.hash(id, name, designationId, designationName);
 }

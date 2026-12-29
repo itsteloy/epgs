@@ -23,7 +23,7 @@ class DailyRecord {
   final String? designationId;
   final String? designationName;
 
-  /// Snapshot of the employee's work assigned at save time.
+  /// Work assigned for this day only, edited in Daily Entry.
   final String? assignedWork;
   final AttendanceStatus? status;
 

@@ -17,10 +17,10 @@ class AttendanceSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: const Color(0xFFF1F5FA),
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(11),
       ),
       child: Row(
         children: [
@@ -50,20 +50,20 @@ class AttendanceSelector extends StatelessWidget {
         button: true,
         label: status.label,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(9),
           onTap: () => onChanged(status),
           child: Container(
-            height: 38,
+            height: 34,
             decoration: BoxDecoration(
               color: selected ? bg : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
                   icon,
-                  size: 15,
+                  size: 14,
                   color: selected ? fg : AppColors.faintText,
                 ),
                 const SizedBox(width: 4),
@@ -73,7 +73,7 @@ class AttendanceSelector extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 12.5,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected ? fg : AppColors.mutedText,
                     ),

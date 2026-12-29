@@ -5,13 +5,15 @@ import '../models/daily_record.dart';
 import '../models/employee.dart';
 import '../theme/app_theme.dart';
 import 'attendance_selector.dart';
-import 'employee_avatar.dart';
+import 'employee_avatar.dart'; // for AppCard
 
-/// One employee row on the Daily Entry screen.
+/// One compact employee row on the Daily Entry screen.
 ///
 /// The designation is the employee's standing assignment from the Employees
-/// tab, shown read-only here. Attendance marking auto-saves a snapshot of
-/// it into the daily record (absent days save no designation).
+/// tab, shown read-only here. Work assigned is per-day: it comes from this
+/// day's record, and tapping the name/subtitle area ([onWorkTap]) opens the
+/// editor for it. Absent days save neither. Attendance and work edits
+/// auto-save a snapshot into the daily record.
 class EmployeeDailyCard extends StatelessWidget {
   const EmployeeDailyCard({
     super.key,
@@ -19,12 +21,16 @@ class EmployeeDailyCard extends StatelessWidget {
     required this.record,
     required this.isSaving,
     required this.onStatusChanged,
+    this.onWorkTap,
   });
 
   final Employee employee;
   final DailyRecord? record;
   final bool isSaving;
   final ValueChanged<AttendanceStatus> onStatusChanged;
+
+  /// Opens the per-day work-assigned editor. Null/absent = not tappable.
+  final VoidCallback? onWorkTap;
 
   @override
   Widget build(BuildContext context) {
@@ -33,106 +39,126 @@ class EmployeeDailyCard extends StatelessWidget {
     final isComplete = record?.isComplete ?? false;
     final hasDesignation =
         !isAbsent && (employee.designationName?.trim().isNotEmpty ?? false);
+    final canEditWork = !isAbsent && onWorkTap != null;
 
     return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              EmployeeAvatar(name: employee.name),
-              const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  employee.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
+                child: Semantics(
+                  button: canEditWork,
+                  label: canEditWork
+                      ? 'Edit work assigned for ${employee.name}'
+                      : null,
+                  child: InkWell(
+                    onTap: canEditWork ? onWorkTap : null,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          employee.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        _subtitle(isAbsent, hasDesignation, canEditWork),
+                      ],
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               _trailingIndicator(isSaving, isComplete),
             ],
           ),
-          const SizedBox(height: 14),
-          _designationRow(isAbsent, hasDesignation),
-          if (!isAbsent && employee.assignedWork != null) ...[
-            const SizedBox(height: 9),
-            _assignmentRow(),
-          ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           AttendanceSelector(value: status, onChanged: onStatusChanged),
         ],
       ),
     );
   }
 
-  Widget _designationRow(bool isAbsent, bool hasDesignation) {
-    final label = isAbsent
-        ? 'Absent — no designation'
-        : (hasDesignation
-              ? employee.designationName!
-              : 'No designation assigned');
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F8FC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.badge_outlined,
-            size: 18,
-            color: hasDesignation ? AppColors.blue : AppColors.faintText,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: hasDesignation ? FontWeight.w600 : FontWeight.w400,
-                color: hasDesignation ? AppColors.navy : AppColors.mutedText,
-              ),
-            ),
-          ),
-          if (!isAbsent && !hasDesignation)
-            const Tooltip(
-              message: 'Set this employee\'s designation in the Employees tab',
-              child: Icon(Icons.info_outline, size: 17, color: AppColors.late),
-            ),
-        ],
-      ),
-    );
-  }
+  /// Designation (absolute, from the profile) · that day's work assigned
+  /// (from the record). Absent days show neither; a missing designation
+  /// keeps the Employees-tab hint, and missing work invites a tap to add it.
+  Widget _subtitle(bool isAbsent, bool hasDesignation, bool canEditWork) {
+    final workLabel = isAbsent ? '' : (record?.assignedWork?.trim() ?? '');
+    final hasWork = workLabel.isNotEmpty;
 
-  /// "Work assigned" line from the employee profile.
-  Widget _assignmentRow() {
-    final label = employee.assignedWork!;
+    final Widget label;
+    if (isAbsent) {
+      label = const Text(
+        'Absent — no designation',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          color: AppColors.mutedText,
+        ),
+      );
+    } else {
+      final designationSpan = TextSpan(
+        text: hasDesignation
+            ? employee.designationName!
+            : 'No designation assigned',
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: hasDesignation ? FontWeight.w600 : FontWeight.w500,
+          color: hasDesignation ? AppColors.navy : AppColors.mutedText,
+        ),
+      );
+      final workSpan = TextSpan(
+        text: hasWork ? workLabel : 'No work assigned — tap to add',
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w500,
+          color: hasWork ? AppColors.mutedText : AppColors.faintText,
+        ),
+      );
+      label = Text.rich(
+        TextSpan(
+          children: [
+            designationSpan,
+            const TextSpan(
+              text: ' · ',
+              style: TextStyle(fontSize: 12.5, color: AppColors.faintText),
+            ),
+            workSpan,
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+
+    final showWarning = !isAbsent && !hasDesignation;
+    if (!showWarning && !canEditWork) return label;
     return Row(
       children: [
-        const Icon(Icons.work_outline, size: 16, color: AppColors.blue),
-        const SizedBox(width: 7),
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: AppColors.mutedText,
-            ),
+        Expanded(child: label),
+        if (canEditWork) ...[
+          const SizedBox(width: 6),
+          const Icon(Icons.edit_outlined, size: 13, color: AppColors.faintText),
+        ],
+        if (showWarning) ...[
+          const SizedBox(width: 6),
+          const Tooltip(
+            message: 'Set this employee\'s designation in the Employees tab',
+            child: Icon(Icons.info_outline, size: 14, color: AppColors.late),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -140,20 +166,20 @@ class EmployeeDailyCard extends StatelessWidget {
   Widget _trailingIndicator(bool saving, bool complete) {
     if (saving) {
       return const SizedBox(
-        width: 18,
-        height: 18,
+        width: 16,
+        height: 16,
         child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.blue),
       );
     }
     if (complete) {
       return const Tooltip(
         message: 'Saved',
-        child: Icon(Icons.check_circle, size: 20, color: AppColors.present),
+        child: Icon(Icons.check_circle, size: 18, color: AppColors.present),
       );
     }
     return const Tooltip(
       message: 'Incomplete',
-      child: Icon(Icons.help_outline, size: 20, color: AppColors.late),
+      child: Icon(Icons.help_outline, size: 18, color: AppColors.late),
     );
   }
 }
