@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "292212721755",
+    "project_id": "employee-performance-grading",
+    "storage_bucket": "employee-performance-grading.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:292212721755:android:a0b51ea43716bd40e6577e",
+        "android_client_info": {
+          "package_name": "com.example.employee_performance_grading_system"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDc79tAfMejBhlWNc9JbFVhtz3e9iNjctM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:292212721755:android:bbadad951d559f87e6577e",
+        "android_client_info": {
+          "package_name": "com.vicms.employee_performance_grading_system"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDc79tAfMejBhlWNc9JbFVhtz3e9iNjctM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
